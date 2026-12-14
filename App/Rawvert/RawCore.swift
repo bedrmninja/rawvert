@@ -1,0 +1,102 @@
+import CoreGraphics
+import Foundation
+
+/// Swift wrapper around the C++ core (Core/include/rawvert_core.h).
+enum RawCore {
+    static var version: String { String(cString: rv_version()) }
+
+    struct Info {
+        var width: Int
+        var height: Int
+        var iso: Int
+        var shutter: Float
+        var aperture: Float
+        var focalLength: Float
+        var make: String
+        var model: String
+
+        var summary: String {
+            var parts = ["\(make) \(model)".trimmingCharacters(in: .whitespaces)]
+            if iso > 0 { parts.append("ISO \(iso)") }
+            if shutter > 0 {
+                parts.append(shutter >= 1 ? String(format: "%.1fs", shutter)
+                                          : "1/\(Int((1 / shutter).rounded()))s")
+            }
+            if aperture > 0 { parts.append(String(format: "f/%.1f", aperture)) }
+            return parts.joined(separator: "  ")
+        }
+    }
+
+    struct Adjustments: Equatable {
+        var exposure: Float = 0      // EV, applied on top of nothing; Auto fills this in
+        var contrast: Float = 0      // -1...1
+        var highlights: Float = 0    // -1...1
+        var shadows: Float = 0       // -1...1
+    }
+
+    enum CoreError: LocalizedError {
+        case decode(String)
+        case render
+        var errorDescription: String? {
+            switch self {
+            case .decode(let msg): return "Could not read this RAW file (\(msg))."
+            case .render: return "Could not render the image."
+            }
+        }
+    }
+}
+
+/// A decoded RAW image held by the core. Thread-safe for concurrent renders
+/// because rendering only reads the decoded buffer.
+final class RawImage: @unchecked Sendable {
+    private let handle: OpaquePointer
+    let info: RawCore.Info
+
+    init(data: Data, halfSize: Bool, denoise: Float) throws {
+        var opts = RVDecodeOptions(half_size: halfSize ? 1 : 0, denoise: denoise)
+        var err = [CChar](repeating: 0, count: 256)
+        let ptr: OpaquePointer? = data.withUnsafeBytes { buf in
+            rv_open_buffer(buf.baseAddress, buf.count, &opts, &err, Int32(err.count))
+        }
+        guard let ptr else { throw RawCore.CoreError.decode(String(cString: err)) }
+        handle = ptr
+        var i = RVInfo()
+        rv_get_info(ptr, &i)
+        info = RawCore.Info(
+            width: Int(i.width), height: Int(i.height), iso: Int(i.iso),
+            shutter: i.shutter, aperture: i.aperture, focalLength: i.focal_length,
+            make: RawImage.string(from: i.make), model: RawImage.string(from: i.model))
+    }
+
+    deinit { rv_close(handle) }
+
+    var autoExposure: Float { rv_auto_exposure(handle) }
+
+    /// Renders to an sRGB CGImage. maxDimension 0 = full size.
+    func render(_ adj: RawCore.Adjustments, maxDimension: Int = 0) throws -> CGImage {
+        var params = RVRenderParams(exposure_ev: adj.exposure, contrast: adj.contrast,
+                                    highlights: adj.highlights, shadows: adj.shadows)
+        var out = RVImage()
+        guard rv_render(handle, &params, Int32(maxDimension), &out) == 0, let px = out.rgba else {
+            throw RawCore.CoreError.render
+        }
+        defer { rv_free_image(&out) }
+        let bytes = Data(bytes: px, count: Int(out.stride) * Int(out.height))
+        guard let provider = CGDataProvider(data: bytes as CFData),
+              let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let image = CGImage(
+                width: Int(out.width), height: Int(out.height),
+                bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: Int(out.stride),
+                space: space,
+                bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+                provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+        else { throw RawCore.CoreError.render }
+        return image
+    }
+
+    private static func string<T>(from tuple: T) -> String {
+        withUnsafeBytes(of: tuple) { raw in
+            String(decoding: raw.prefix(while: { $0 != 0 }), as: UTF8.self)
+        }
+    }
+}
