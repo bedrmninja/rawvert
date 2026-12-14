@@ -9,7 +9,7 @@ set(VENDOR ${CMAKE_CURRENT_SOURCE_DIR}/../Vendor)
 find_package(ZLIB REQUIRED)
 find_package(Threads REQUIRED)
 
-add_library(rawvert_core STATIC src/rawvert_core.cpp)
+add_library(rawvert_core STATIC src/rawvert_core.cpp src/look.cpp src/presets.cpp)
 target_include_directories(rawvert_core PUBLIC include PRIVATE ${VENDOR}/LibRaw-src)
 target_compile_options(rawvert_core PRIVATE -Wall -Wextra)
 target_link_libraries(rawvert_core PUBLIC ${VENDOR}/host/libraw_r.a ZLIB::ZLIB Threads::Threads)

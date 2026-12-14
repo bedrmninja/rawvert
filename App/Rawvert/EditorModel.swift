@@ -15,6 +15,8 @@ final class EditorModel {
 
     /// User adjustments. Exposure starts at the Auto value.
     var adjustments = RawCore.Adjustments() { didSet { scheduleRender() } }
+    /// Selected film preset; new photos start on the default preset.
+    var presetID: Int32 = RawCore.defaultPresetID { didSet { if presetID != oldValue { scheduleRender() } } }
     /// Baseline denoise strength 0...1 (classical; the ML model replaces it later).
     var denoise: Float = 0 { didSet { if denoise != oldValue { scheduleRedecode() } } }
     private(set) var autoExposure: Float = 0
@@ -57,17 +59,19 @@ final class EditorModel {
     func resetAll() {
         adjustments = RawCore.Adjustments(exposure: autoExposure)
         denoise = 0
+        presetID = RawCore.defaultPresetID
     }
 
     private func scheduleRender() {
         guard let raw = previewRaw else { return }
         let adj = adjustments
+        let look = RawCore.look(for: presetID)
         renderTask?.cancel()
         renderTask = Task {
             try? await Task.sleep(for: .milliseconds(15))  // coalesce slider events
             guard !Task.isCancelled else { return }
             let img = await Task.detached(priority: .userInitiated) {
-                try? raw.render(adj, maxDimension: EditorModel.previewMaxDimension)
+                try? raw.render(adj, look: look, maxDimension: EditorModel.previewMaxDimension)
             }.value
             guard !Task.isCancelled, let img else { return }
             preview = img
@@ -95,11 +99,12 @@ final class EditorModel {
     func exportJPEG(quality: Double, scale: Double) async throws -> Data {
         guard let data = rawData else { throw RawCore.CoreError.render }
         let adj = adjustments, denoise = self.denoise
+        let look = RawCore.look(for: presetID)
         return try await Task.detached(priority: .userInitiated) {
             let full = try RawImage(data: data, halfSize: false, denoise: denoise)
             let longEdge = max(full.info.width, full.info.height)
             let maxDim = scale >= 0.999 ? 0 : Int(Double(longEdge) * scale)
-            let image = try full.render(adj, maxDimension: maxDim)
+            let image = try full.render(adj, look: look, maxDimension: maxDim)
             return try JPEGExporter.encode(image, quality: quality, info: full.info)
         }.value
     }

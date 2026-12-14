@@ -5,6 +5,22 @@ import Foundation
 enum RawCore {
     static var version: String { String(cString: rv_version()) }
 
+    struct Preset: Identifiable, Hashable {
+        let id: Int32
+        let name: String
+    }
+
+    /// Built-in film presets from the core. Index 0 is "None".
+    static let presets: [Preset] = (0..<rv_preset_count()).map {
+        Preset(id: $0, name: String(cString: rv_preset_name($0)))
+    }
+    static var defaultPresetID: Int32 { rv_preset_default() }
+
+    static func look(for presetID: Int32) -> RVLook? {
+        var look = RVLook()
+        return rv_preset_look(presetID, &look) == 0 ? look : nil
+    }
+
     struct Info {
         var width: Int
         var height: Int
@@ -73,11 +89,17 @@ final class RawImage: @unchecked Sendable {
     var autoExposure: Float { rv_auto_exposure(handle) }
 
     /// Renders to an sRGB CGImage. maxDimension 0 = full size.
-    func render(_ adj: RawCore.Adjustments, maxDimension: Int = 0) throws -> CGImage {
+    func render(_ adj: RawCore.Adjustments, look: RVLook? = nil, maxDimension: Int = 0) throws -> CGImage {
         var params = RVRenderParams(exposure_ev: adj.exposure, contrast: adj.contrast,
                                     highlights: adj.highlights, shadows: adj.shadows)
         var out = RVImage()
-        guard rv_render(handle, &params, Int32(maxDimension), &out) == 0, let px = out.rgba else {
+        let rc: Int32
+        if var look {
+            rc = rv_render(handle, &params, &look, Int32(maxDimension), &out)
+        } else {
+            rc = rv_render(handle, &params, nil, Int32(maxDimension), &out)
+        }
+        guard rc == 0, let px = out.rgba else {
             throw RawCore.CoreError.render
         }
         defer { rv_free_image(&out) }

@@ -36,6 +36,43 @@ typedef struct RVRenderParams {
   float shadows;       // -1..1, positive lifts shadows
 } RVRenderParams;
 
+// A film look: everything a preset sets. All slider-style values are -1..1
+// (Lightroom-style -100..100 divided by 100) unless noted. Zeroed = no look.
+#define RV_CURVE_MAX_POINTS 16
+#define RV_HSL_BANDS 8  // red, orange, yellow, green, aqua, blue, purple, magenta
+
+typedef struct RVLook {
+  // Tone, added on top of the user's RVRenderParams.
+  float exposure_ev;
+  float contrast;
+  float highlights;
+  float shadows;
+  float whites;
+  float blacks;
+  // Point tone curve on display values, x and y in 0..1, x increasing.
+  // curve_points < 2 means no curve.
+  int curve_points;
+  float curve_x[RV_CURVE_MAX_POINTS];
+  float curve_y[RV_CURVE_MAX_POINTS];
+  // Colour.
+  float saturation;
+  float hsl_hue[RV_HSL_BANDS];
+  float hsl_sat[RV_HSL_BANDS];
+  float hsl_lum[RV_HSL_BANDS];
+  // Split toning: hues in degrees 0..360, saturations 0..1, balance -1..1.
+  float split_shadow_hue;
+  float split_shadow_sat;
+  float split_highlight_hue;
+  float split_highlight_sat;
+  float split_balance;
+  // Local contrast. Negative softens, like Lightroom's Clarity.
+  float clarity;
+  // Grain: amount 0..1, size 0..1, roughness 0..1.
+  float grain_amount;
+  float grain_size;
+  float grain_roughness;
+} RVLook;
+
 typedef struct RVInfo {
   int width;           // decoded image size (after half_size, if used)
   int height;
@@ -78,11 +115,19 @@ void rv_get_info(const RVRaw *raw, RVInfo *info);
 // by the learned model.
 float rv_auto_exposure(const RVRaw *raw);
 
-// Renders the image with the given parameters. max_dim > 0 downsizes the
-// output so its long edge is at most max_dim (for previews).
-// Returns 0 on success. Free the result with rv_free_image().
-int rv_render(const RVRaw *raw, const RVRenderParams *params, int max_dim,
-              RVImage *out);
+// Renders the image with the given parameters and optional look (NULL = none).
+// max_dim > 0 downsizes the output so its long edge is at most max_dim
+// (for previews). Returns 0 on success. Free the result with rv_free_image().
+int rv_render(const RVRaw *raw, const RVRenderParams *params, const RVLook *look,
+              int max_dim, RVImage *out);
+
+// Built-in presets. Index 0 is "None". rv_preset_default() is the preset new
+// photos start with.
+int rv_preset_count(void);
+int rv_preset_default(void);
+const char *rv_preset_name(int index);
+// Fills *look. Returns 0 on success, -1 for a bad index.
+int rv_preset_look(int index, RVLook *look);
 
 void rv_free_image(RVImage *img);
 

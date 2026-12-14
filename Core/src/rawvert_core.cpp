@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "libraw/libraw.h"
+#include "look.h"
 
 #define RAWVERT_VERSION "0.1.0"
 
@@ -135,18 +136,24 @@ inline float filmic(float x) {
   return std::clamp(y, 0.0f, 1.0f);
 }
 
+// Linear -> sRGB-encoded float, via an interpolated table.
 struct SrgbLut {
   static constexpr int N = 4096;
-  uint8_t v[N + 1];
+  float v[N + 1];
   SrgbLut() {
     for (int i = 0; i <= N; ++i) {
       float x = (float)i / N;
-      float s = x <= 0.0031308f ? 12.92f * x : 1.055f * std::pow(x, 1.0f / 2.4f) - 0.055f;
-      v[i] = (uint8_t)std::lround(std::clamp(s, 0.0f, 1.0f) * 255.0f);
+      v[i] = x <= 0.0031308f ? 12.92f * x : 1.055f * std::pow(x, 1.0f / 2.4f) - 0.055f;
     }
   }
-  uint8_t operator()(float x) const { return v[(int)(std::clamp(x, 0.0f, 1.0f) * N + 0.5f)]; }
+  float encode(float x) const {
+    float f = std::clamp(x, 0.0f, 1.0f) * N;
+    int i = std::min((int)f, N - 1);
+    return v[i] + (v[i + 1] - v[i]) * (f - i);
+  }
 };
+
+inline uint8_t to8(float v) { return (uint8_t)(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); }
 
 const SrgbLut &srgb() {
   static const SrgbLut lut;
@@ -255,14 +262,20 @@ float rv_auto_exposure(const RVRaw *raw) {
   return std::clamp(ev, -3.0f, 4.0f);
 }
 
-int rv_render(const RVRaw *raw, const RVRenderParams *params, int max_dim, RVImage *out) {
+int rv_render(const RVRaw *raw, const RVRenderParams *params, const RVLook *look, int max_dim,
+              RVImage *out) {
   if (!raw || !out || raw->rgb.empty()) return -1;
   RVRenderParams prm{};
   if (params) prm = *params;
-  const float gain = std::exp2(prm.exposure_ev);
-  const float contrast = 1.0f + 0.5f * std::clamp(prm.contrast, -1.0f, 1.0f);
-  const float shadows = 1.5f * std::clamp(prm.shadows, -1.0f, 1.0f);
-  const float highlights = 1.5f * std::clamp(prm.highlights, -1.0f, 1.0f);
+  RVLook lk{};
+  if (look) lk = *look;
+  const rv::LookStage stage(lk);
+
+  // The look's tone values add to the user's.
+  const float gain = std::exp2(prm.exposure_ev + lk.exposure_ev);
+  const float contrast = 1.0f + 0.5f * std::clamp(prm.contrast + lk.contrast, -1.0f, 1.0f);
+  const float shadows = 1.5f * std::clamp(prm.shadows + lk.shadows, -1.0f, 1.0f);
+  const float highlights = 1.5f * std::clamp(prm.highlights + lk.highlights, -1.0f, 1.0f);
 
   int factor = 1;
   if (max_dim > 0) {
@@ -271,17 +284,23 @@ int rv_render(const RVRaw *raw, const RVRenderParams *params, int max_dim, RVIma
   }
   const int ow = std::max(1, raw->width / factor);
   const int oh = std::max(1, raw->height / factor);
+  std::vector<float> disp;
+  try {
+    disp.resize((size_t)ow * oh * 3);
+  } catch (...) {
+    return -2;
+  }
   uint8_t *dst = (uint8_t *)std::malloc((size_t)ow * oh * 4);
   if (!dst) return -2;
   const SrgbLut &lut = srgb();
   const float inv_area = 1.0f / (factor * factor);
 
+  // Pass 1: scene-referred tone -> display values -> look tone.
   parallel_rows(oh, [&](int y0, int y1) {
     for (int oy = y0; oy < y1; ++oy) {
-      uint8_t *row = dst + (size_t)oy * ow * 4;
+      float *row = &disp[(size_t)oy * ow * 3];
       for (int ox = 0; ox < ow; ++ox) {
-        // Box-filter downsample.
-        float r = 0, g = 0, b = 0;
+        float r = 0, g = 0, b = 0;  // box-filter downsample
         for (int dy = 0; dy < factor; ++dy) {
           const float *p = &raw->rgb[(((size_t)(oy * factor + dy)) * raw->width + ox * factor) * 3];
           for (int dx = 0; dx < factor; ++dx, p += 3) {
@@ -306,9 +325,31 @@ int rv_render(const RVRaw *raw, const RVRenderParams *params, int max_dim, RVIma
           g *= s;
           b *= s;
         }
-        row[ox * 4 + 0] = lut(filmic(r));
-        row[ox * 4 + 1] = lut(filmic(g));
-        row[ox * 4 + 2] = lut(filmic(b));
+        r = lut.encode(filmic(r));
+        g = lut.encode(filmic(g));
+        b = lut.encode(filmic(b));
+        stage.tone(r, g, b);
+        row[ox * 3] = r;
+        row[ox * 3 + 1] = g;
+        row[ox * 3 + 2] = b;
+      }
+    }
+  });
+
+  // Local contrast needs the whole image.
+  if (stage.needs_clarity()) stage.clarity(disp, ow, oh, (float)std::max(raw->width, raw->height));
+
+  // Pass 2: colour, grain, quantise.
+  parallel_rows(oh, [&](int y0, int y1) {
+    for (int oy = y0; oy < y1; ++oy) {
+      const float *src = &disp[(size_t)oy * ow * 3];
+      uint8_t *row = dst + (size_t)oy * ow * 4;
+      for (int ox = 0; ox < ow; ++ox) {
+        float r = src[ox * 3], g = src[ox * 3 + 1], b = src[ox * 3 + 2];
+        stage.color(r, g, b, (ox + 0.5f) * factor, (oy + 0.5f) * factor);
+        row[ox * 4 + 0] = to8(r);
+        row[ox * 4 + 1] = to8(g);
+        row[ox * 4 + 2] = to8(b);
         row[ox * 4 + 3] = 255;
       }
     }

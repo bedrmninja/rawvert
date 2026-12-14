@@ -23,6 +23,7 @@ struct EditorView: View {
 
             ScrollView {
                 VStack(spacing: 14) {
+                    presetPicker
                     exposureRow
                     slider("Contrast", value: $model.adjustments.contrast, range: -1...1)
                     slider("Highlights", value: $model.adjustments.highlights, range: -1...1)
@@ -34,6 +35,19 @@ struct EditorView: View {
                 .padding()
             }
             .frame(maxHeight: 300)
+        }
+    }
+
+    private var presetPicker: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(RawCore.presets) { preset in
+                    Button(preset.name) { model.presetID = preset.id }
+                        .buttonStyle(.bordered)
+                        .tint(model.presetID == preset.id ? .accentColor : .secondary)
+                        .controlSize(.small)
+                }
+            }
         }
     }
 
