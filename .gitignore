@@ -1,0 +1,22 @@
+# Xcode
+*.xcodeproj/
+xcuserdata/
+DerivedData/
+*.xcuserstate
+
+# Vendored / generated (rebuild with scripts/build-libraw.sh)
+Vendor/LibRaw-src/
+Vendor/LibRaw.xcframework/
+Vendor/build-ios/
+Vendor/host/
+
+# Desktop builds
+build/
+
+# Sample RAW files and outputs stay out of git (large, personal)
+samples/
+*.RW2
+*.rw2
+*.ppm
+
+.DS_Store
