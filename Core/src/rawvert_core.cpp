@@ -14,7 +14,9 @@
 #include <vector>
 
 #include "libraw/libraw.h"
+#include "denoise.h"
 #include "look.h"
+#include "parallel.h"
 
 #define RAWVERT_VERSION "0.1.0"
 
@@ -33,24 +35,7 @@ void set_err(char *err, int err_len, const char *msg) {
   }
 }
 
-// Runs fn(row_begin, row_end) on all cores.
-template <typename F>
-void parallel_rows(int rows, F fn) {
-  unsigned n = std::max(1u, std::thread::hardware_concurrency());
-  n = std::min<unsigned>(n, (unsigned)std::max(1, rows / 16));
-  if (n <= 1) {
-    fn(0, rows);
-    return;
-  }
-  std::vector<std::thread> pool;
-  int chunk = (rows + (int)n - 1) / (int)n;
-  for (unsigned t = 0; t < n; ++t) {
-    int b = (int)t * chunk, e = std::min(rows, b + chunk);
-    if (b >= e) break;
-    pool.emplace_back([=] { fn(b, e); });
-  }
-  for (auto &th : pool) th.join();
-}
+using rv::parallel_rows;
 
 void configure(LibRaw &lr, const RVDecodeOptions *opts) {
   libraw_output_params_t &p = lr.imgdata.params;
@@ -63,12 +48,10 @@ void configure(LibRaw &lr, const RVDecodeOptions *opts) {
   p.highlight = 0;     // clip (highlight recovery comes later)
   p.user_qual = 3;     // AHD demosaic
   p.half_size = (opts && opts->half_size) ? 1 : 0;
-  float dn = opts ? std::clamp(opts->denoise, 0.0f, 1.0f) : 0.0f;
-  // LibRaw wavelet denoise threshold; ~100-1000 is the useful range.
-  p.threshold = dn > 0 ? 50.0f + dn * 750.0f : 0.0f;
+  p.threshold = 0.0f;  // LibRaw's own denoise is off; ours runs after decode
 }
 
-RVRaw *finish_decode(LibRaw &lr, char *err, int err_len) {
+RVRaw *finish_decode(LibRaw &lr, const RVDecodeOptions *opts, char *err, int err_len) {
   int rc = lr.unpack();
   if (rc != LIBRAW_SUCCESS) {
     set_err(err, err_len, libraw_strerror(rc));
@@ -110,6 +93,9 @@ RVRaw *finish_decode(LibRaw &lr, char *err, int err_len) {
   const float inv = 1.0f / 65535.0f;
   for (size_t i = 0, n = raw->rgb.size(); i < n; ++i) raw->rgb[i] = src[i] * inv;
   LibRaw::dcraw_clear_mem(img);
+
+  const float dn = opts ? std::clamp(opts->denoise, 0.0f, 1.0f) : 0.0f;
+  if (dn > 0) rv::denoise_rgb(raw->rgb.data(), raw->width, raw->height, dn);
 
   RVInfo &info = raw->info;
   info.width = raw->width;
@@ -186,7 +172,7 @@ RVRaw *rv_open_file(const char *path, const RVDecodeOptions *opts, char *err, in
     set_err(err, err_len, libraw_strerror(rc));
     return nullptr;
   }
-  return finish_decode(*lr, err, err_len);
+  return finish_decode(*lr, opts, err, err_len);
 }
 
 RVRaw *rv_open_buffer(const void *data, size_t size, const RVDecodeOptions *opts, char *err,
@@ -206,7 +192,7 @@ RVRaw *rv_open_buffer(const void *data, size_t size, const RVDecodeOptions *opts
     set_err(err, err_len, libraw_strerror(rc));
     return nullptr;
   }
-  return finish_decode(*lr, err, err_len);
+  return finish_decode(*lr, opts, err, err_len);
 }
 
 RVRaw *rv_open_linear(const float *rgb, int width, int height) {

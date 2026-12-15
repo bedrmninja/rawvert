@@ -24,8 +24,9 @@ typedef struct RVRaw RVRaw;
 typedef struct RVDecodeOptions {
   // 1 = decode at half resolution (fast, for previews), 0 = full resolution.
   int half_size;
-  // Baseline (classical) denoise strength, 0..1. 0 = off.
-  // Uses LibRaw's wavelet denoise in milestone 1; replaced by the ML model later.
+  // Denoise strength, 0..1. 0 = off, 0.5 = threshold at the measured noise.
+  // Classical noise-adaptive wavelet denoiser (noise is measured per photo);
+  // replaced by the ML model later.
   float denoise;
 } RVDecodeOptions;
 
