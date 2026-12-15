@@ -44,8 +44,10 @@ build/rv_cli photo.RW2 out.ppm auto 1600
 - Auto exposure (centre-weighted, highlight-protected) with manual Exposure, Contrast, Highlights and Shadows.
 - Baseline denoise slider (LibRaw wavelet denoise). This is a placeholder until the ML denoiser lands.
 - Export JPEG with a quality setting (60 to 100), full or half size, to Photos or the share sheet.
+- Film look engine: point tone curve, whites/blacks, saturation, 8-band HSL, split toning, clarity and grain.
+- Default preset **Warm Neg 700**: a warm, soft colour-negative look. Its starting values came from a free Lightroom preset (slider values only), mapped onto this engine. Re-fit it to real film scans before any public release, and keep film brand names out of preset names.
 
-Film presets, the ML denoiser and learned auto exposure are later milestones.
+The ML denoiser, more presets and learned auto exposure are later milestones.
 
 ## Licences
 

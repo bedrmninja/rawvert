@@ -1,0 +1,55 @@
+# XcodeGen spec. Generate the Xcode project with:  xcodegen generate
+name: Rawvert
+options:
+  bundleIdPrefix: com.bedrmninja
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    CLANG_CXX_LANGUAGE_STANDARD: c++17
+    # Set your Apple team here or in Xcode (Signing & Capabilities).
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGN_STYLE: Automatic
+targets:
+  Rawvert:
+    type: application
+    platform: iOS
+    sources:
+      - path: App/Rawvert
+      - path: Core/src
+      - path: Core/include
+        buildPhase: none
+    dependencies:
+      - framework: Vendor/LibRaw.xcframework
+        embed: false
+      - sdk: libz.tbd
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.bedrmninja.rawvert
+        PRODUCT_NAME: Rawvert
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        TARGETED_DEVICE_FAMILY: "1"
+        SWIFT_OBJC_BRIDGING_HEADER: App/Rawvert/Rawvert-Bridging-Header.h
+        HEADER_SEARCH_PATHS:
+          - $(SRCROOT)/Core/include
+          - $(SRCROOT)/Vendor/LibRaw-src
+        GCC_WARN_INHIBIT_ALL_WARNINGS: NO
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Rawvert
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+        INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: Rawvert saves your exported JPEGs to Photos.
+        INFOPLIST_KEY_NSPhotoLibraryUsageDescription: Rawvert opens RAW photos you pick from your library.
+schemes:
+  Rawvert:
+    build:
+      targets:
+        Rawvert: all
+    run:
+      config: Debug
+    archive:
+      config: Release
