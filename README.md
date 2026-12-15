@@ -42,7 +42,7 @@ build/rv_cli photo.RW2 out.ppm auto 1600
 
 - Open an RW2 from Photos or Files; LibRaw decodes and demosaics it (AHD).
 - Auto exposure (centre-weighted, highlight-protected) with manual Exposure, Contrast, Highlights and Shadows.
-- Baseline denoise slider (LibRaw wavelet denoise). This is a placeholder until the ML denoiser lands.
+- Denoise, on by default (60%): a noise-adaptive wavelet denoiser that measures each photo's noise per brightness level and detail scale, smooths colour noise hard and keeps some fine luma texture. This is the classical stage before the ML denoiser. The preview is decoded at half size, so it shows less noise than the full-size export.
 - Export JPEG with a quality setting (60 to 100), full or half size, to Photos or the share sheet.
 - Film look engine: point tone curve, whites/blacks, saturation, 8-band HSL, split toning, clarity and grain.
 - Default preset **Warm Neg 700**: a warm, soft colour-negative look. Its starting values came from a free Lightroom preset (slider values only), mapped onto this engine. Re-fit it to real film scans before any public release, and keep film brand names out of preset names.

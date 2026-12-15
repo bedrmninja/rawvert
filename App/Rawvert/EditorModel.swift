@@ -17,12 +17,14 @@ final class EditorModel {
     var adjustments = RawCore.Adjustments() { didSet { scheduleRender() } }
     /// Selected film preset; new photos start on the default preset.
     var presetID: Int32 = RawCore.defaultPresetID { didSet { if presetID != oldValue { scheduleRender() } } }
-    /// Baseline denoise strength 0...1 (classical; the ML model replaces it later).
-    var denoise: Float = 0 { didSet { if denoise != oldValue { scheduleRedecode() } } }
+    /// Denoise strength 0...1, on by default. Classical wavelet denoiser for now;
+    /// the ML model replaces it later.
+    var denoise: Float = EditorModel.defaultDenoise { didSet { if denoise != oldValue { scheduleRedecode() } } }
     private(set) var autoExposure: Float = 0
     var isAutoExposure: Bool { abs(adjustments.exposure - autoExposure) < 0.005 }
 
     nonisolated static let previewMaxDimension = 1600
+    nonisolated static let defaultDenoise: Float = 0.6
 
     private var rawData: Data?
     private var previewRaw: RawImage?
@@ -58,7 +60,7 @@ final class EditorModel {
 
     func resetAll() {
         adjustments = RawCore.Adjustments(exposure: autoExposure)
-        denoise = 0
+        denoise = EditorModel.defaultDenoise
         presetID = RawCore.defaultPresetID
     }
 

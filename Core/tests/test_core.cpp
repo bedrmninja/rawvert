@@ -6,7 +6,9 @@
 #include <vector>
 
 #include "rawvert_core.h"
+#include "../src/denoise.h"
 #include "../src/look.h"
+#include <random>
 
 static int failures = 0;
 #define CHECK(cond)                                                   \
@@ -158,6 +160,59 @@ int main() {
     CHECK(a.rgba[2] > a.rgba[0]);
     rv_free_image(&a);
     rv_close(g);
+  }
+
+  // Denoise: a noisy step edge gets much less noisy, keeps its mean and its edge.
+  {
+    const int w = 256, h = 256;
+    std::vector<float> clean((size_t)w * h * 3), noisy;
+    for (int y = 0; y < h; ++y)
+      for (int x = 0; x < w; ++x)
+        for (int c = 0; c < 3; ++c) clean[((size_t)y * w + x) * 3 + c] = x < w / 2 ? 0.05f : 0.30f;
+    std::mt19937 rng(42);
+    noisy = clean;
+    for (size_t i = 0; i < noisy.size(); ++i) {
+      // Shot + read noise, like a sensor: variance = 0.002 * signal + 0.0001.
+      float sd = std::sqrt(0.002f * clean[i] + 0.0001f);
+      noisy[i] = std::max(0.0f, clean[i] + std::normal_distribution<float>(0, sd)(rng));
+    }
+    std::vector<float> out = noisy;
+    rv::denoise_rgb(out.data(), w, h, 0.5f);
+    auto rmse = [&](const std::vector<float> &a, int x0, int x1) {
+      double e = 0;
+      int n = 0;
+      for (int y = 8; y < h - 8; ++y)
+        for (int x = x0; x < x1; ++x)
+          for (int c = 0; c < 3; ++c, ++n) {
+            double d = a[((size_t)y * w + x) * 3 + c] - clean[((size_t)y * w + x) * 3 + c];
+            e += d * d;
+          }
+      return std::sqrt(e / n);
+    };
+    double before = rmse(noisy, 8, w - 8), after = rmse(out, 8, w - 8);
+    std::printf("denoise rmse %.4f -> %.4f\n", before, after);
+    CHECK(after < before * 0.3);
+    // Flat areas away from the edge keep their level.
+    double mean_dark = 0, mean_bright = 0;
+    int nd = 0, nb = 0;
+    for (int y = 16; y < h - 16; ++y)
+      for (int x = 16; x < w - 16; ++x) {
+        float v = out[((size_t)y * w + x) * 3 + 1];
+        if (x < w / 2 - 16) mean_dark += v, ++nd;
+        if (x > w / 2 + 16) mean_bright += v, ++nb;
+      }
+    mean_dark /= nd;
+    mean_bright /= nb;
+    CHECK(std::fabs(mean_dark - 0.05) < 0.005 && std::fabs(mean_bright - 0.30) < 0.01);
+    // Edge stays sharp: the step is still > 80% complete within 3 px either side.
+    float left = out[((size_t)(h / 2) * w + w / 2 - 3) * 3 + 1];
+    float right = out[((size_t)(h / 2) * w + w / 2 + 2) * 3 + 1];
+    std::printf("edge %.3f -> %.3f\n", left, right);
+    CHECK(right - left > 0.8f * 0.25f);
+    // Strength 0 leaves the image untouched.
+    std::vector<float> same = noisy;
+    rv::denoise_rgb(same.data(), w, h, 0.0f);
+    CHECK(same == noisy);
   }
 
   std::printf("%s\n", failures ? "FAILED" : "all tests passed");
