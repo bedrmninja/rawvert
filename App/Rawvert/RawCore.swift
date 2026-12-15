@@ -88,16 +88,34 @@ final class RawImage: @unchecked Sendable {
 
     var autoExposure: Float { rv_auto_exposure(handle) }
 
+    /// Auto exposure that puts faces (normalised, top-left origin) at a
+    /// pleasant skin brightness. Falls back to the scene-wide value.
+    func faceAutoExposure(faces: [CGRect]) -> Float {
+        guard !faces.isEmpty else { return autoExposure }
+        let boxes = faces.flatMap { [Float($0.minX), Float($0.minY), Float($0.width), Float($0.height)] }
+        return rv_auto_exposure_faces(handle, boxes, Int32(faces.count))
+    }
+
     /// Renders to an sRGB CGImage. maxDimension 0 = full size.
     func render(_ adj: RawCore.Adjustments, look: RVLook? = nil, maxDimension: Int = 0) throws -> CGImage {
+        try renderRegion(adj, look: look,
+                         rect: CGRect(x: 0, y: 0, width: info.width, height: info.height),
+                         maxDimension: maxDimension)
+    }
+
+    /// Renders only `rect` (in this image's pixels). maxDimension 0 = 1:1 pixels.
+    func renderRegion(_ adj: RawCore.Adjustments, look: RVLook?, rect: CGRect,
+                      maxDimension: Int = 0) throws -> CGImage {
         var params = RVRenderParams(exposure_ev: adj.exposure, contrast: adj.contrast,
                                     highlights: adj.highlights, shadows: adj.shadows)
         var out = RVImage()
+        let r = rect.integral
+        let (x, y, w, h) = (Int32(r.minX), Int32(r.minY), Int32(r.width), Int32(r.height))
         let rc: Int32
         if var look {
-            rc = rv_render(handle, &params, &look, Int32(maxDimension), &out)
+            rc = rv_render_region(handle, &params, &look, x, y, w, h, Int32(maxDimension), &out)
         } else {
-            rc = rv_render(handle, &params, nil, Int32(maxDimension), &out)
+            rc = rv_render_region(handle, &params, nil, x, y, w, h, Int32(maxDimension), &out)
         }
         guard rc == 0, let px = out.rgba else {
             throw RawCore.CoreError.render

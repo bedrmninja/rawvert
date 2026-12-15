@@ -215,6 +215,58 @@ int main() {
     CHECK(same == noisy);
   }
 
+  // A region render matches the same pixels of a full render.
+  {
+    const int w = 40, h = 30;
+    std::vector<float> px((size_t)w * h * 3);
+    for (int y = 0; y < h; ++y)
+      for (int x = 0; x < w; ++x)
+        for (int c = 0; c < 3; ++c) px[((size_t)y * w + x) * 3 + c] = 0.01f * (x + c) + 0.005f * y;
+    RVRaw *g = rv_open_linear(px.data(), w, h);
+    RVLook lk;
+    CHECK(rv_preset_look(rv_preset_default(), &lk) == 0);
+    lk.clarity = 0;  // clarity looks at neighbours outside the region
+    RVImage full{}, part{};
+    prm = RVRenderParams{};
+    CHECK(rv_render(g, &prm, &lk, 0, &full) == 0);
+    CHECK(rv_render_region(g, &prm, &lk, 10, 5, 12, 8, 0, &part) == 0);
+    CHECK(part.width == 12 && part.height == 8);
+    bool same = true;
+    for (int y = 0; y < 8; ++y)
+      for (int x = 0; x < 12; ++x)
+        for (int c = 0; c < 4; ++c)
+          if (part.rgba[(y * 12 + x) * 4 + c] != full.rgba[((y + 5) * w + x + 10) * 4 + c]) same = false;
+    CHECK(same);
+    rv_free_image(&part);
+    // Clipped to the image; empty region rejected.
+    CHECK(rv_render_region(g, &prm, &lk, 35, 25, 20, 20, 0, &part) == 0);
+    CHECK(part.width == 5 && part.height == 5);
+    rv_free_image(&part);
+    CHECK(rv_render_region(g, &prm, &lk, 50, 50, 10, 10, 0, &part) == -3);
+    rv_free_image(&full);
+    rv_close(g);
+  }
+
+  // Face auto exposure: a dark face on a bright wall gets more exposure than
+  // the scene-wide rule, and no faces means the scene-wide value.
+  {
+    const int w = 200, h = 150;
+    std::vector<float> px((size_t)w * h * 3, 0.5f);  // bright wall
+    for (int y = 50; y < 100; ++y)
+      for (int x = 80; x < 120; ++x)
+        for (int c = 0; c < 3; ++c) px[((size_t)y * w + x) * 3 + c] = 0.04f;  // dark face
+    RVRaw *r = rv_open_linear(px.data(), w, h);
+    float global = rv_auto_exposure(r);
+    float box[4] = {80.0f / w, 50.0f / h, 40.0f / w, 50.0f / h};
+    float faces = rv_auto_exposure_faces(r, box, 1);
+    std::printf("auto: scene %.2f, faces %.2f, face lum %.3f\n", global, faces,
+                rv_region_luminance(r, box[0], box[1], box[2], box[3]));
+    CHECK(std::fabs(rv_region_luminance(r, box[0], box[1], box[2], box[3]) - 0.04f) < 1e-4f);
+    CHECK(faces > global + 1.0f);
+    CHECK(rv_auto_exposure_faces(r, nullptr, 0) == global);
+    rv_close(r);
+  }
+
   std::printf("%s\n", failures ? "FAILED" : "all tests passed");
   return failures ? 1 : 0;
 }

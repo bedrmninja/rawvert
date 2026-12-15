@@ -72,6 +72,10 @@ typedef struct RVLook {
   float grain_amount;
   float grain_size;
   float grain_roughness;
+  // White balance shift applied in linear light before tone: warmth > 0 is
+  // warmer (more red, less blue), tint > 0 is more magenta. -1..1.
+  float warmth;
+  float tint;
 } RVLook;
 
 typedef struct RVInfo {
@@ -116,11 +120,26 @@ void rv_get_info(const RVRaw *raw, RVInfo *info);
 // by the learned model.
 float rv_auto_exposure(const RVRaw *raw);
 
+// Auto exposure that puts faces at a pleasant skin brightness. boxes holds
+// `count` face rectangles as normalised x, y, width, height (0..1, origin top
+// left), e.g. from Apple's Vision face detector. With no faces this is the
+// same as rv_auto_exposure().
+float rv_auto_exposure_faces(const RVRaw *raw, const float *boxes, int count);
+
+// Median linear luminance inside a normalised box (inner 60%). For tools.
+float rv_region_luminance(const RVRaw *raw, float x, float y, float w, float h);
+
 // Renders the image with the given parameters and optional look (NULL = none).
 // max_dim > 0 downsizes the output so its long edge is at most max_dim
 // (for previews). Returns 0 on success. Free the result with rv_free_image().
 int rv_render(const RVRaw *raw, const RVRenderParams *params, const RVLook *look,
               int max_dim, RVImage *out);
+
+// Renders only the region (x, y, width, height) of the decoded image, in
+// decoded-image pixels; the region is clipped to the image. Used for sharp
+// zoomed-in views. Returns 0 on success, -3 for an empty region.
+int rv_render_region(const RVRaw *raw, const RVRenderParams *params, const RVLook *look,
+                     int x, int y, int width, int height, int max_dim, RVImage *out);
 
 // Built-in presets. Index 0 is "None". rv_preset_default() is the preset new
 // photos start with.

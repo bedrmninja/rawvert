@@ -21,17 +21,22 @@ void set_curve(RVLook &l, const float (*pts)[2], int n) {
 
 // Warm Neg 700: warm, soft colour-negative look with lifted, faded blacks,
 // rolled-off whites, warm skin, muted blues and purples, and visible grain.
-// Starting values were taken from a free Lightroom preset Jay supplied
-// (slider values only, mapped onto this engine) and should be re-fitted to
-// real film scans before a public release.
+// The curve, HSL, split toning and grain started from a free Lightroom preset
+// Jay supplied (slider values only). The tone and colour balance values below
+// were then fitted (tools/fit_look) so that Jay's GF1 photo P1090340 matches
+// his own Lightroom Classic export of it. Re-fit to real film scans before a
+// public release.
 void warm_neg_700(RVLook &l) {
   l.exposure_ev = 0.12f;
-  l.highlights = 0.09f * 0.5f;
-  l.shadows = 0.65f * 0.5f;  // this engine's Shadows is about twice as strong as Lightroom's
-  l.whites = -0.23f;
-  l.blacks = -0.07f;
+  l.contrast = -0.46f;
+  l.highlights = 0.48f;
+  l.shadows = 0.74f;
+  l.whites = 0.83f;
+  l.blacks = -0.36f;
   l.clarity = -0.23f;
-  l.saturation = -0.16f;
+  l.saturation = 0.13f;
+  l.warmth = -0.14f;
+  l.tint = 0.55f;
   static const float curve[][2] = {{0, 24}, {29, 37}, {149, 154}, {253, 220}};
   set_curve(l, curve, 4);
   l.hsl_hue[kRed] = 0.15f;

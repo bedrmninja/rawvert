@@ -20,3 +20,6 @@ samples/
 *.ppm
 
 .DS_Store
+
+# Your Apple team ID (scripts/set-team.sh)
+Config/Signing.local.xcconfig
