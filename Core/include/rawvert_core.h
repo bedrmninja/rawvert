@@ -122,6 +122,12 @@ float rv_auto_exposure(const RVRaw *raw);
 int rv_render(const RVRaw *raw, const RVRenderParams *params, const RVLook *look,
               int max_dim, RVImage *out);
 
+// Renders only the region (x, y, width, height) of the decoded image, in
+// decoded-image pixels; the region is clipped to the image. Used for sharp
+// zoomed-in views. Returns 0 on success, -3 for an empty region.
+int rv_render_region(const RVRaw *raw, const RVRenderParams *params, const RVLook *look,
+                     int x, int y, int width, int height, int max_dim, RVImage *out);
+
 // Built-in presets. Index 0 is "None". rv_preset_default() is the preset new
 // photos start with.
 int rv_preset_count(void);

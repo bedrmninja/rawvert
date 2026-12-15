@@ -1,0 +1,14 @@
+// Signing settings. Do not put your team ID here; put it in
+// Config/Signing.local.xcconfig (git-ignored), which survives `xcodegen generate`:
+//
+//   scripts/set-team.sh ABCDE12345
+//
+// or create the file by hand with these lines:
+//   DEVELOPMENT_TEAM = ABCDE12345
+//   PRODUCT_BUNDLE_IDENTIFIER = com.yourname.rawvert   (optional)
+
+CODE_SIGN_STYLE = Automatic
+DEVELOPMENT_TEAM =
+PRODUCT_BUNDLE_IDENTIFIER = com.bedrmninja.rawvert
+
+#include? "Signing.local.xcconfig"

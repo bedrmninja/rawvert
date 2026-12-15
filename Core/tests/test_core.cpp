@@ -215,6 +215,38 @@ int main() {
     CHECK(same == noisy);
   }
 
+  // A region render matches the same pixels of a full render.
+  {
+    const int w = 40, h = 30;
+    std::vector<float> px((size_t)w * h * 3);
+    for (int y = 0; y < h; ++y)
+      for (int x = 0; x < w; ++x)
+        for (int c = 0; c < 3; ++c) px[((size_t)y * w + x) * 3 + c] = 0.01f * (x + c) + 0.005f * y;
+    RVRaw *g = rv_open_linear(px.data(), w, h);
+    RVLook lk;
+    CHECK(rv_preset_look(rv_preset_default(), &lk) == 0);
+    lk.clarity = 0;  // clarity looks at neighbours outside the region
+    RVImage full{}, part{};
+    prm = RVRenderParams{};
+    CHECK(rv_render(g, &prm, &lk, 0, &full) == 0);
+    CHECK(rv_render_region(g, &prm, &lk, 10, 5, 12, 8, 0, &part) == 0);
+    CHECK(part.width == 12 && part.height == 8);
+    bool same = true;
+    for (int y = 0; y < 8; ++y)
+      for (int x = 0; x < 12; ++x)
+        for (int c = 0; c < 4; ++c)
+          if (part.rgba[(y * 12 + x) * 4 + c] != full.rgba[((y + 5) * w + x + 10) * 4 + c]) same = false;
+    CHECK(same);
+    rv_free_image(&part);
+    // Clipped to the image; empty region rejected.
+    CHECK(rv_render_region(g, &prm, &lk, 35, 25, 20, 20, 0, &part) == 0);
+    CHECK(part.width == 5 && part.height == 5);
+    rv_free_image(&part);
+    CHECK(rv_render_region(g, &prm, &lk, 50, 50, 10, 10, 0, &part) == -3);
+    rv_free_image(&full);
+    rv_close(g);
+  }
+
   std::printf("%s\n", failures ? "FAILED" : "all tests passed");
   return failures ? 1 : 0;
 }

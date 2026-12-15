@@ -2,21 +2,40 @@ import SwiftUI
 
 struct EditorView: View {
     @Bindable var model: EditorModel
+    @State private var zoomPercent = 0
+
+    private var zoomLabel: String {
+        model.isLoadingDetail ? "Loading full resolution" : "\(zoomPercent)%"
+    }
 
     var body: some View {
         VStack(spacing: 0) {
-            ZStack {
-                Color.black
-                if let preview = model.preview {
-                    Image(decorative: preview, scale: 1)
-                        .resizable()
-                        .scaledToFit()
+            ZStack(alignment: .topTrailing) {
+                ZoomableImageView(
+                    preview: model.preview,
+                    contentSize: model.fullPixelSize,
+                    contentID: model.loadID,
+                    detail: model.detail,
+                    onVisibleRegion: { rect, maxDim in model.setVisibleRegion(rect, maxDimension: maxDim) },
+                    onZoomPercent: { zoomPercent = $0 })
+                    .ignoresSafeArea(edges: .horizontal)
+                if model.detail != nil || model.isLoadingDetail || zoomPercent > 0 {
+                    HStack(spacing: 6) {
+                        if model.isLoadingDetail { ProgressView().controlSize(.mini).tint(.white) }
+                        Text(zoomLabel).monospacedDigit()
+                    }
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 8).padding(.vertical, 4)
+                    .background(.black.opacity(0.55), in: Capsule())
+                    .padding(8)
+                    .allowsHitTesting(false)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             if let info = model.info {
-                Text(info.summary)
+                Text(info.summary + "  ·  double-tap or pinch to zoom")
                     .font(.caption).foregroundStyle(.secondary)
                     .padding(.top, 6)
             }

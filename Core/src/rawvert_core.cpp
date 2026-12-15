@@ -250,7 +250,18 @@ float rv_auto_exposure(const RVRaw *raw) {
 
 int rv_render(const RVRaw *raw, const RVRenderParams *params, const RVLook *look, int max_dim,
               RVImage *out) {
+  if (!raw) return -1;
+  return rv_render_region(raw, params, look, 0, 0, raw->width, raw->height, max_dim, out);
+}
+
+int rv_render_region(const RVRaw *raw, const RVRenderParams *params, const RVLook *look, int rx,
+                     int ry, int rw, int rh, int max_dim, RVImage *out) {
   if (!raw || !out || raw->rgb.empty()) return -1;
+  // Clip the region to the image.
+  int x0 = std::clamp(rx, 0, raw->width), y0r = std::clamp(ry, 0, raw->height);
+  int x1 = std::clamp(rx + rw, 0, raw->width), y1r = std::clamp(ry + rh, 0, raw->height);
+  if (x1 - x0 < 1 || y1r - y0r < 1) return -3;
+  const int reg_w = x1 - x0, reg_h = y1r - y0r;
   RVRenderParams prm{};
   if (params) prm = *params;
   RVLook lk{};
@@ -265,11 +276,11 @@ int rv_render(const RVRaw *raw, const RVRenderParams *params, const RVLook *look
 
   int factor = 1;
   if (max_dim > 0) {
-    int long_edge = std::max(raw->width, raw->height);
+    int long_edge = std::max(reg_w, reg_h);
     factor = std::max(1, (long_edge + max_dim - 1) / max_dim);
   }
-  const int ow = std::max(1, raw->width / factor);
-  const int oh = std::max(1, raw->height / factor);
+  const int ow = std::max(1, reg_w / factor);
+  const int oh = std::max(1, reg_h / factor);
   std::vector<float> disp;
   try {
     disp.resize((size_t)ow * oh * 3);
@@ -288,7 +299,8 @@ int rv_render(const RVRaw *raw, const RVRenderParams *params, const RVLook *look
       for (int ox = 0; ox < ow; ++ox) {
         float r = 0, g = 0, b = 0;  // box-filter downsample
         for (int dy = 0; dy < factor; ++dy) {
-          const float *p = &raw->rgb[(((size_t)(oy * factor + dy)) * raw->width + ox * factor) * 3];
+          const float *p =
+              &raw->rgb[(((size_t)(y0r + oy * factor + dy)) * raw->width + x0 + ox * factor) * 3];
           for (int dx = 0; dx < factor; ++dx, p += 3) {
             r += p[0];
             g += p[1];
@@ -332,7 +344,7 @@ int rv_render(const RVRaw *raw, const RVRenderParams *params, const RVLook *look
       uint8_t *row = dst + (size_t)oy * ow * 4;
       for (int ox = 0; ox < ow; ++ox) {
         float r = src[ox * 3], g = src[ox * 3 + 1], b = src[ox * 3 + 2];
-        stage.color(r, g, b, (ox + 0.5f) * factor, (oy + 0.5f) * factor);
+        stage.color(r, g, b, x0 + (ox + 0.5f) * factor, y0r + (oy + 0.5f) * factor);
         row[ox * 4 + 0] = to8(r);
         row[ox * 4 + 1] = to8(g);
         row[ox * 4 + 2] = to8(b);
