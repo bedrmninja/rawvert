@@ -72,6 +72,10 @@ typedef struct RVLook {
   float grain_amount;
   float grain_size;
   float grain_roughness;
+  // White balance shift applied in linear light before tone: warmth > 0 is
+  // warmer (more red, less blue), tint > 0 is more magenta. -1..1.
+  float warmth;
+  float tint;
 } RVLook;
 
 typedef struct RVInfo {
@@ -115,6 +119,15 @@ void rv_get_info(const RVRaw *raw, RVInfo *info);
 // histogram rule (mid-tones to 18% grey, protect highlights); later replaced
 // by the learned model.
 float rv_auto_exposure(const RVRaw *raw);
+
+// Auto exposure that puts faces at a pleasant skin brightness. boxes holds
+// `count` face rectangles as normalised x, y, width, height (0..1, origin top
+// left), e.g. from Apple's Vision face detector. With no faces this is the
+// same as rv_auto_exposure().
+float rv_auto_exposure_faces(const RVRaw *raw, const float *boxes, int count);
+
+// Median linear luminance inside a normalised box (inner 60%). For tools.
+float rv_region_luminance(const RVRaw *raw, float x, float y, float w, float h);
 
 // Renders the image with the given parameters and optional look (NULL = none).
 // max_dim > 0 downsizes the output so its long edge is at most max_dim

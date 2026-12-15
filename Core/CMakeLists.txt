@@ -22,3 +22,6 @@ target_link_libraries(rv_cli rawvert_core)
 
 enable_testing()
 add_test(NAME test_core COMMAND test_core)
+
+add_executable(fit_look ../tools/fit_look.cpp)
+target_link_libraries(fit_look rawvert_core)

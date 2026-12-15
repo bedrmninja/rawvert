@@ -247,6 +247,26 @@ int main() {
     rv_close(g);
   }
 
+  // Face auto exposure: a dark face on a bright wall gets more exposure than
+  // the scene-wide rule, and no faces means the scene-wide value.
+  {
+    const int w = 200, h = 150;
+    std::vector<float> px((size_t)w * h * 3, 0.5f);  // bright wall
+    for (int y = 50; y < 100; ++y)
+      for (int x = 80; x < 120; ++x)
+        for (int c = 0; c < 3; ++c) px[((size_t)y * w + x) * 3 + c] = 0.04f;  // dark face
+    RVRaw *r = rv_open_linear(px.data(), w, h);
+    float global = rv_auto_exposure(r);
+    float box[4] = {80.0f / w, 50.0f / h, 40.0f / w, 50.0f / h};
+    float faces = rv_auto_exposure_faces(r, box, 1);
+    std::printf("auto: scene %.2f, faces %.2f, face lum %.3f\n", global, faces,
+                rv_region_luminance(r, box[0], box[1], box[2], box[3]));
+    CHECK(std::fabs(rv_region_luminance(r, box[0], box[1], box[2], box[3]) - 0.04f) < 1e-4f);
+    CHECK(faces > global + 1.0f);
+    CHECK(rv_auto_exposure_faces(r, nullptr, 0) == global);
+    rv_close(r);
+  }
+
   std::printf("%s\n", failures ? "FAILED" : "all tests passed");
   return failures ? 1 : 0;
 }

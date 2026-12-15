@@ -19,6 +19,9 @@
 #include "parallel.h"
 
 #define RAWVERT_VERSION "0.1.0"
+#ifndef RV_SKIN_TARGET
+#define RV_SKIN_TARGET 0.21f
+#endif
 
 struct RVRaw {
   int width = 0;
@@ -248,6 +251,47 @@ float rv_auto_exposure(const RVRaw *raw) {
   return std::clamp(ev, -3.0f, 4.0f);
 }
 
+float rv_region_luminance(const RVRaw *raw, float bx, float by, float bw, float bh) {
+  if (!raw || raw->rgb.empty()) return 0.0f;
+  // Inner 60% of the box: skips hair, ears and background at the edges.
+  float cx = bx + bw * 0.2f, cy = by + bh * 0.2f, cw = bw * 0.6f, ch = bh * 0.6f;
+  int x0 = std::clamp((int)(cx * raw->width), 0, raw->width - 1);
+  int y0 = std::clamp((int)(cy * raw->height), 0, raw->height - 1);
+  int x1 = std::clamp((int)((cx + cw) * raw->width), x0 + 1, raw->width);
+  int y1 = std::clamp((int)((cy + ch) * raw->height), y0 + 1, raw->height);
+  const int step = std::max(1, std::max(x1 - x0, y1 - y0) / 64);
+  std::vector<float> l;
+  for (int y = y0; y < y1; y += step)
+    for (int x = x0; x < x1; x += step) {
+      const float *p = &raw->rgb[((size_t)y * raw->width + x) * 3];
+      l.push_back(luma(p[0], p[1], p[2]));
+    }
+  if (l.empty()) return 0.0f;
+  std::nth_element(l.begin(), l.begin() + l.size() / 2, l.end());
+  return l[l.size() / 2];
+}
+
+float rv_auto_exposure_faces(const RVRaw *raw, const float *boxes, int count) {
+  const float global = rv_auto_exposure(raw);
+  if (!raw || !boxes || count <= 0) return global;
+  // Linear skin luminance that renders as bright, airy skin through the
+  // filmic curve. Calibrated on Jay's P1090340 against his Lightroom export.
+  const float kSkinTarget = RV_SKIN_TARGET;
+  double lsum = 0, wsum = 0;
+  for (int i = 0; i < count; ++i) {
+    const float *b = boxes + i * 4;
+    float area = std::max(b[2] * b[3], 1e-6f);
+    float l = rv_region_luminance(raw, b[0], b[1], b[2], b[3]);
+    if (l <= 1e-5f) continue;
+    lsum += area * std::log2(l);
+    wsum += area;
+  }
+  if (wsum <= 0) return global;
+  float face_ev = std::log2(kSkinTarget) - (float)(lsum / wsum);
+  // Faces lead; the scene-wide value keeps extreme cases in check.
+  return std::clamp(0.8f * face_ev + 0.2f * global, -3.0f, 4.0f);
+}
+
 int rv_render(const RVRaw *raw, const RVRenderParams *params, const RVLook *look, int max_dim,
               RVImage *out) {
   if (!raw) return -1;
@@ -270,6 +314,9 @@ int rv_render_region(const RVRaw *raw, const RVRenderParams *params, const RVLoo
 
   // The look's tone values add to the user's.
   const float gain = std::exp2(prm.exposure_ev + lk.exposure_ev);
+  const float gain_r = gain * std::exp2(0.25f * lk.warmth + 0.05f * lk.tint);
+  const float gain_g = gain * std::exp2(-0.15f * lk.tint);
+  const float gain_b = gain * std::exp2(-0.25f * lk.warmth + 0.05f * lk.tint);
   const float contrast = 1.0f + 0.5f * std::clamp(prm.contrast + lk.contrast, -1.0f, 1.0f);
   const float shadows = 1.5f * std::clamp(prm.shadows + lk.shadows, -1.0f, 1.0f);
   const float highlights = 1.5f * std::clamp(prm.highlights + lk.highlights, -1.0f, 1.0f);
@@ -307,9 +354,9 @@ int rv_render_region(const RVRaw *raw, const RVRenderParams *params, const RVLoo
             b += p[2];
           }
         }
-        r *= inv_area * gain;
-        g *= inv_area * gain;
-        b *= inv_area * gain;
+        r *= inv_area * gain_r;
+        g *= inv_area * gain_g;
+        b *= inv_area * gain_b;
 
         // Tone adjustments on luminance in log2 space (hue preserving).
         float l = luma(r, g, b);

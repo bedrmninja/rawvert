@@ -88,6 +88,14 @@ final class RawImage: @unchecked Sendable {
 
     var autoExposure: Float { rv_auto_exposure(handle) }
 
+    /// Auto exposure that puts faces (normalised, top-left origin) at a
+    /// pleasant skin brightness. Falls back to the scene-wide value.
+    func faceAutoExposure(faces: [CGRect]) -> Float {
+        guard !faces.isEmpty else { return autoExposure }
+        let boxes = faces.flatMap { [Float($0.minX), Float($0.minY), Float($0.width), Float($0.height)] }
+        return rv_auto_exposure_faces(handle, boxes, Int32(faces.count))
+    }
+
     /// Renders to an sRGB CGImage. maxDimension 0 = full size.
     func render(_ adj: RawCore.Adjustments, look: RVLook? = nil, maxDimension: Int = 0) throws -> CGImage {
         try renderRegion(adj, look: look,

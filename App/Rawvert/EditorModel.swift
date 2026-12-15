@@ -72,13 +72,18 @@ final class EditorModel {
         let denoise = self.denoise
         decodeTask = Task {
             do {
-                let raw = try await Task.detached(priority: .userInitiated) {
-                    try RawImage(data: data, halfSize: true, denoise: denoise)
+                let (raw, auto) = try await Task.detached(priority: .userInitiated) {
+                    let raw = try RawImage(data: data, halfSize: true, denoise: denoise)
+                    // Find faces on a quick render, then expose for them.
+                    var adj = RawCore.Adjustments()
+                    adj.exposure = raw.autoExposure
+                    let faces = (try? raw.render(adj, maxDimension: 1024)).map { FaceDetector.faces(in: $0) } ?? []
+                    return (raw, raw.faceAutoExposure(faces: faces))
                 }.value
                 guard !Task.isCancelled else { return }
                 previewRaw = raw
                 info = raw.info
-                autoExposure = raw.autoExposure
+                autoExposure = auto
                 adjustments = RawCore.Adjustments(exposure: autoExposure)  // triggers render
                 phase = .ready
             } catch {
